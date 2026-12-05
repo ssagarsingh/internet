@@ -24,20 +24,22 @@ import com.internetspeedmeter.data.SpeedUnit
 import com.internetspeedmeter.util.Formatters
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 
 class SpeedMonitorService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var repository: NetworkMonitorRepository
     private lateinit var notificationManager: NotificationManager
+    private var monitorJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -53,73 +55,116 @@ class SpeedMonitorService : Service() {
         }
 
         _isRunning.value = true
-        startForeground(NOTIFICATION_ID, buildNotification(SpeedSnapshot()))
+        startForeground(NOTIFICATION_ID, buildNotification(_latestSpeed.value))
         startSamplingLoop()
         return START_STICKY
     }
 
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        monitorJob?.cancel()
+        serviceScope.cancel()
+        _isRunning.value = false
+        super.onDestroy()
+    }
+
     private fun startSamplingLoop() {
-        serviceScope.launch {
+        monitorJob?.cancel()
+        monitorJob = serviceScope.launch {
             var lastRx = TrafficStats.getTotalRxBytes().coerceAtLeast(0L)
             var lastTx = TrafficStats.getTotalTxBytes().coerceAtLeast(0L)
+            var lastTime = System.currentTimeMillis()
 
             while (isActive) {
                 delay(1000L)
+                val now = System.currentTimeMillis()
                 val currentRx = TrafficStats.getTotalRxBytes().coerceAtLeast(0L)
                 val currentTx = TrafficStats.getTotalTxBytes().coerceAtLeast(0L)
+                val elapsedMs = (now - lastTime).coerceAtLeast(1L)
 
-                val downBps = (currentRx - lastRx).coerceAtLeast(0L)
-                val upBps = (currentTx - lastTx).coerceAtLeast(0L)
-                lastRx = currentRx
-                lastTx = currentTx
+                val rxDelta = (currentRx - lastRx).coerceAtLeast(0L)
+                val txDelta = (currentTx - lastTx).coerceAtLeast(0L)
 
-                val (connType, networkLabel) = repository.getActiveNetworkInfo()
+                val downBytesPerSec = (rxDelta * 1000L) / elapsedMs
+                val upBytesPerSec = (txDelta * 1000L) / elapsedMs
+
+                val (wifiToday, mobileToday) = repository.getTodayNetworkTotals()
                 val snapshot = SpeedSnapshot(
-                    downloadBytesPerSec = downBps,
-                    uploadBytesPerSec = upBps,
-                    connectionType = connType,
-                    networkLabel = networkLabel
+                    downloadBytesPerSec = downBytesPerSec,
+                    uploadBytesPerSec = upBytesPerSec,
+                    networkType = repository.getActiveNetworkLabel(),
+                    todayWifiBytes = wifiToday,
+                    todayMobileBytes = mobileToday,
+                    timestampMillis = now
                 )
                 _latestSpeed.value = snapshot
-                notificationManager.notify(NOTIFICATION_ID, buildNotification(snapshot))
+                updateNotification(snapshot)
+
+                lastRx = currentRx
+                lastTx = currentTx
+                lastTime = now
             }
         }
     }
 
-    private fun buildNotification(snapshot: SpeedSnapshot): Notification {
-        val unit = _speedUnit.value
-        val downText = Formatters.formatSpeed(snapshot.downloadBytesPerSec, unit)
-        val upText = Formatters.formatSpeed(snapshot.uploadBytesPerSec, unit)
-        val totalText = Formatters.formatSpeed(snapshot.totalBytesPerSec, unit)
+    private fun updateNotification(snapshot: SpeedSnapshot) {
+        notificationManager.notify(NOTIFICATION_ID, buildNotification(snapshot))
+    }
 
-        val openAppIntent = PendingIntent.getActivity(
+    private fun buildNotification(snapshot: SpeedSnapshot): Notification {
+        val launchIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingLaunch = PendingIntent.getActivity(
             this,
             0,
-            Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val stopIntent = PendingIntent.getService(
+        val stopIntent = Intent(this, SpeedMonitorService::class.java).apply {
+            action = ACTION_STOP
+        }
+        val pendingStop = PendingIntent.getService(
             this,
             1,
-            Intent(this, SpeedMonitorService::class.java).apply { action = ACTION_STOP },
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val (valueStr, unitStr) = Formatters.formatCompactStatusSpeed(snapshot.totalBytesPerSec, unit)
-        val statusIcon = createSpeedBitmapIcon(valueStr, unitStr)
+        val unit = _speedUnit.value
+        val (valueStr, unitStr) = Formatters.formatSpeedParts(snapshot.downloadBytesPerSec, unit)
+        val downFormatted = Formatters.formatSpeed(snapshot.downloadBytesPerSec, unit)
+        val upFormatted = Formatters.formatSpeed(snapshot.uploadBytesPerSec, unit)
+        val wifiFormatted = Formatters.formatBytes(snapshot.todayWifiBytes)
+        val mobileFormatted = Formatters.formatBytes(snapshot.todayMobileBytes)
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(statusIcon)
-            .setContentTitle("${snapshot.connectionType}  •  $totalText")
-            .setContentText("↓ $downText   ↑ $upText")
+            .setSmallIcon(createSpeedBitmapIcon(valueStr, unitStr))
+            .setContentTitle("↓ $downFormatted   ↑ $upFormatted  •  ${snapshot.networkType}")
+            .setContentText("Today: Mobile $mobileFormatted  •  Wi-Fi $wifiFormatted")
             .setOngoing(true)
-            .setSilent(true)
             .setOnlyAlertOnce(true)
-            .setContentIntent(openAppIntent)
-            .addAction(0, "Stop", stopIntent)
+            .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(pendingLaunch)
+            .addAction(0, "Stop", pendingStop)
             .build()
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Live Speed Monitor",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Displays real-time internet speed in the status bar"
+                setShowBadge(false)
+            }
+            notificationManager.createNotificationChannel(channel)
+        }
     }
 
     private fun createSpeedBitmapIcon(value: String, unit: String): IconCompat {
@@ -129,48 +174,37 @@ class SpeedMonitorService : Service() {
 
         val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = if (value.length >= 4) 36f else 44f
+            textSize = when {
+                value.length >= 5 -> 42f
+                value.length == 4 -> 48f
+                else -> 58f
+            }
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
+        while (valuePaint.measureText(value) > size - 4f && valuePaint.textSize > 28f) {
+            valuePaint.textSize -= 2f
+        }
+
         val unitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = 24f
+            textSize = 30f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
+        while (unitPaint.measureText(unit) > size - 4f && unitPaint.textSize > 20f) {
+            unitPaint.textSize -= 2f
+        }
 
-        canvas.drawText(value, size / 2f, 48f, valuePaint)
-        canvas.drawText(unit, size / 2f, 82f, unitPaint)
+        canvas.drawText(value, size / 2f, 52f, valuePaint)
+        canvas.drawText(unit, size / 2f, 88f, unitPaint)
         return IconCompat.createWithBitmap(bitmap)
     }
-
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Live Internet Speed",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Shows live download and upload speeds in the status bar"
-                setShowBadge(false)
-            }
-            notificationManager.createNotificationChannel(channel)
-        }
-    }
-
-    override fun onDestroy() {
-        _isRunning.value = false
-        serviceScope.cancel()
-        super.onDestroy()
-    }
-
-    override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
         const val CHANNEL_ID = "internet_speed_meter_channel"
         const val NOTIFICATION_ID = 1001
-        const val ACTION_STOP = "com.internetspeedmeter.ACTION_STOP"
+        const val ACTION_STOP = "com.internetspeedmeter.action.STOP"
 
         private val _latestSpeed = MutableStateFlow(SpeedSnapshot())
         val latestSpeed: StateFlow<SpeedSnapshot> = _latestSpeed.asStateFlow()
@@ -195,10 +229,8 @@ class SpeedMonitorService : Service() {
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, SpeedMonitorService::class.java).apply {
-                action = ACTION_STOP
-            }
-            context.startService(intent)
+            val intent = Intent(context, SpeedMonitorService::class.java)
+            context.stopService(intent)
         }
     }
 }
