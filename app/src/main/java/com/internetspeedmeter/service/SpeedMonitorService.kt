@@ -137,7 +137,7 @@ class SpeedMonitorService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(icon)
-            .setContentTitle("${snapshot.connectionType.label}: $totalFormatted")
+            .setContentTitle("${snapshot.networkLabel}: $totalFormatted")
             .setContentText("↓ $downFormatted  •  ↑ $upFormatted")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
