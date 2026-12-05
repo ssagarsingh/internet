@@ -130,7 +130,6 @@ fun InternetSpeedMeterApp(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.refreshUsagePermission(hasUsageStatsPermission(context))
-                viewModel.refreshAllUsage()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -140,7 +139,7 @@ fun InternetSpeedMeterApp(
     val liveSpeed by viewModel.liveSpeed.collectAsState()
     val speedHistory by viewModel.speedHistory.collectAsState()
     val speedUnit by viewModel.speedUnit.collectAsState()
-    val isMonitoring by viewModel.isMonitoring.collectAsState()
+    val isServiceRunning by viewModel.isServiceRunning.collectAsState()
     val hasUsagePermission by viewModel.hasUsagePermission.collectAsState()
     val apps by viewModel.filteredAppTraffic.collectAsState()
     val networkFilter by viewModel.networkFilter.collectAsState()
@@ -224,20 +223,11 @@ fun InternetSpeedMeterApp(
                 0 -> DashboardScreen(
                     liveSpeed = liveSpeed,
                     history = speedHistory,
-                    selectedUnit = speedUnit,
-                    isMonitoring = isMonitoring,
-                    hasUsagePermission = hasUsagePermission,
-                    onToggleUnit = { viewModel.toggleSpeedUnit() },
-                    onToggleMonitoring = {
-                        if (isMonitoring) {
-                            SpeedMonitorService.stop(context)
-                        } else {
-                            SpeedMonitorService.start(context)
-                        }
-                    },
-                    onOpenUsageAccess = {
-                        context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                    }
+                    todayUsage = dailyUsage.firstOrNull(),
+                    isServiceRunning = isServiceRunning,
+                    speedUnit = speedUnit,
+                    onToggleService = viewModel::toggleStatusBarService,
+                    onToggleUnit = viewModel::toggleSpeedUnit
                 )
                 1 -> PerAppUsageScreen(
                     apps = apps,
