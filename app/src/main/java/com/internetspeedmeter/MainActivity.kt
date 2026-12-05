@@ -247,25 +247,25 @@ fun InternetSpeedMeterApp(
                     sortOrder = sortOrder,
                     activeOnly = activeOnly,
                     searchQuery = searchQuery,
+                    speedUnit = speedUnit,
+                    onRequestUsagePermission = {
+                        context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                    },
                     onNetworkFilterChange = viewModel::setNetworkFilter,
                     onTimeRangeChange = viewModel::setTimeRange,
                     onSortOrderChange = viewModel::setSortOrder,
                     onActiveOnlyChange = viewModel::setActiveOnly,
-                    onSearchQueryChange = viewModel::setSearchQuery,
-                    onOpenUsageAccess = {
-                        context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                    },
-                    onRefresh = { viewModel.refreshAllUsage() }
+                    onSearchQueryChange = viewModel::setSearchQuery
                 )
                 2 -> SpeedTestScreen(
                     state = speedTestState,
                     history = speedTestHistory,
-                    onStartTest = { viewModel.runSpeedTest() }
+                    onStartTest = viewModel::startSpeedTest
                 )
                 3 -> DataUsageScreen(
                     dailyUsage = dailyUsage,
                     hasUsagePermission = hasUsagePermission,
-                    onOpenUsageAccess = {
+                    onRequestUsagePermission = {
                         context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
                     }
                 )
