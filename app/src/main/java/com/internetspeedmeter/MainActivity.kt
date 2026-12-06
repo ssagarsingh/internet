@@ -127,43 +127,42 @@ fun InternetSpeedMeterApp(
     val hasUsagePermission by viewModel.hasUsagePermission.collectAsState()
     val appUsages by viewModel.appUsages.collectAsState()
     val isLoadingApps by viewModel.isLoadingApps.collectAsState()
+    val networkFilter by viewModel.networkFilter.collectAsState()
+    val timeRange by viewModel.timeRange.collectAsState()
+    val sortOrder by viewModel.sortOrder.collectAsState()
     val activeOnly by viewModel.activeOnly.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
+    val speedUnit by viewModel.speedUnit.collectAsState()
     val dailyUsage by viewModel.dailyUsage.collectAsState()
     val speedTestState by viewModel.speedTestState.collectAsState()
     val speedTestHistory by viewModel.speedTestHistory.collectAsState()
 
-    val titles = listOf("Live Speed", "All Apps", "Speed Test", "Data Usage")
-
     Scaffold(
-        topBar = {
-            TopAppBar(title = { Text(titles[selectedTab]) })
-        },
         bottomBar = {
             NavigationBar {
                 NavigationBarItem(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    icon = { Icon(Icons.Default.Speed, contentDescription = "Live") },
-                    label = { Text("Live") }
+                    icon = { Icon(Icons.Default.Speed, contentDescription = null) },
+                    label = { Text("Dashboard") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Default.Apps, contentDescription = "Apps") },
+                    icon = { Icon(Icons.Default.Apps, contentDescription = null) },
                     label = { Text("Apps") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
-                    icon = { Icon(Icons.Default.NetworkCheck, contentDescription = "Test") },
+                    icon = { Icon(Icons.Default.NetworkCheck, contentDescription = null) },
                     label = { Text("Test") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 3,
                     onClick = { selectedTab = 3 },
-                    icon = { Icon(Icons.Default.DataUsage, contentDescription = "Usage") },
-                    label = { Text("Usage") }
+                    icon = { Icon(Icons.Default.DataUsage, contentDescription = null) },
+                    label = { Text("Daily") }
                 )
             }
         }
@@ -177,50 +176,53 @@ fun InternetSpeedMeterApp(
                 selectedMode = themeMode,
                 onModeSelected = onThemeModeChange
             )
-            Box(modifier = Modifier.weight(1f)) {
-                when (selectedTab) {
-                    0 -> DashboardScreen(
-                        snapshot = snapshot,
-                        history = speedHistory,
-                        isServiceRunning = isServiceRunning,
-                        onToggleService = {
-                            if (isServiceRunning) {
-                                SpeedMonitorService.stop(context)
-                                viewModel.setServiceRunning(false)
-                            } else {
-                                SpeedMonitorService.start(context)
-                                viewModel.setServiceRunning(true)
-                            }
+
+            when (selectedTab) {
+                0 -> DashboardScreen(
+                    snapshot = snapshot,
+                    history = speedHistory,
+                    isServiceRunning = isServiceRunning,
+                    onToggleService = {
+                        if (isServiceRunning) {
+                            SpeedMonitorService.stop(context)
+                            viewModel.setServiceRunning(false)
+                        } else {
+                            SpeedMonitorService.start(context)
+                            viewModel.setServiceRunning(true)
                         }
-                    )
-                    1 -> PerAppUsageScreen(
-                        apps = appUsages,
-                        hasPermission = hasUsagePermission,
-                        isLoading = isLoadingApps,
-                        activeOnly = activeOnly,
-                        searchQuery = searchQuery,
-                        onToggleActiveOnly = viewModel::toggleActiveOnly,
-                        onSearchQueryChange = viewModel::setSearchQuery,
-                        onRefresh = viewModel::refreshAppUsage,
-                        onGrantPermission = {
-                            context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                        }
-                    )
-                    2 -> SpeedTestScreen(
-                        state = speedTestState,
-                        history = speedTestHistory,
-                        onStartTest = viewModel::startSpeedTest,
-                        onCancelTest = viewModel::cancelSpeedTest
-                    )
-                    3 -> DataUsageScreen(
-                        dailyUsage = dailyUsage,
-                        hasPermission = hasUsagePermission,
-                        onGrantPermission = {
-                            context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                        },
-                        onRefresh = viewModel::refreshDailyUsage
-                    )
-                }
+                    },
+                    onOpenTestTab = { selectedTab = 2 }
+                )
+                1 -> PerAppUsageScreen(
+                    apps = appUsages,
+                    hasUsagePermission = hasUsagePermission,
+                    networkFilter = networkFilter,
+                    timeRange = timeRange,
+                    sortOrder = sortOrder,
+                    activeOnly = activeOnly,
+                    searchQuery = searchQuery,
+                    speedUnit = speedUnit,
+                    onRequestUsagePermission = {
+                        context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                    },
+                    onNetworkFilterChange = viewModel::setNetworkFilter,
+                    onTimeRangeChange = viewModel::setTimeRange,
+                    onSortOrderChange = viewModel::setSortOrder,
+                    onActiveOnlyChange = viewModel::setActiveOnly,
+                    onSearchQueryChange = viewModel::setSearchQuery
+                )
+                2 -> SpeedTestScreen(
+                    state = speedTestState,
+                    history = speedTestHistory,
+                    onStartTest = viewModel::startSpeedTest
+                )
+                3 -> DataUsageScreen(
+                    dailyUsage = dailyUsage,
+                    hasUsagePermission = hasUsagePermission,
+                    onRequestUsagePermission = {
+                        context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                    }
+                )
             }
         }
     }
