@@ -23,26 +23,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AppShortcut
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.DataUsage
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
@@ -71,26 +58,22 @@ class MainActivity : ComponentActivity() {
             val context = LocalContext.current
             var themeMode by remember { mutableStateOf(ThemePreferences.getThemeMode(context)) }
             InternetSpeedMeterTheme(themeMode = themeMode) {
-                InternetSpeedMeterApp(
-                    viewModel = viewModel,
-                    themeMode = themeMode,
-                    onThemeModeChange = { newMode ->
-                        themeMode = newMode
-                        ThemePreferences.setThemeMode(context, newMode)
-                    }
-                )
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    InternetSpeedMeterApp(
+                        viewModel = viewModel,
+                        themeMode = themeMode,
+                        onThemeModeChange = { newMode ->
+                            themeMode = newMode
+                            ThemePreferences.setThemeMode(context, newMode)
+                        }
+                    )
+                }
             }
         }
     }
 }
 
-private enum class NavTab(val label: String) {
-    DASHBOARD("Dashboard"),
-    SPEED_TEST("Speed Test"),
-    DATA_USAGE("Data Usage"),
-    APP_USAGE("Apps")
-}
-
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InternetSpeedMeterApp(
     viewModel: SpeedViewModel,
@@ -99,14 +82,14 @@ fun InternetSpeedMeterApp(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val uiState by viewModel.uiState.collectAsState()
     var selectedTab by remember { mutableIntStateOf(0) }
 
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
+    val notificationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
             SpeedMonitorService.start(context)
+            viewModel.setServiceRunning(true)
         }
     }
 
@@ -118,11 +101,13 @@ fun InternetSpeedMeterApp(
             ) == PackageManager.PERMISSION_GRANTED
             if (granted) {
                 SpeedMonitorService.start(context)
+                viewModel.setServiceRunning(true)
             } else {
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         } else {
             SpeedMonitorService.start(context)
+            viewModel.setServiceRunning(true)
         }
     }
 
@@ -133,28 +118,53 @@ fun InternetSpeedMeterApp(
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val snapshot by viewModel.currentSpeed.collectAsState()
+    val speedHistory by viewModel.speedHistory.collectAsState()
+    val isServiceRunning by viewModel.isServiceRunning.collectAsState()
+    val hasUsagePermission by viewModel.hasUsagePermission.collectAsState()
+    val appUsages by viewModel.appUsages.collectAsState()
+    val isLoadingApps by viewModel.isLoadingApps.collectAsState()
+    val activeOnly by viewModel.activeOnly.collectAsState()
+    val searchQuery by viewModel.searchQuery.collectAsState()
+    val dailyUsage by viewModel.dailyUsage.collectAsState()
+    val speedTestState by viewModel.speedTestState.collectAsState()
+    val speedTestHistory by viewModel.speedTestHistory.collectAsState()
+
+    val titles = listOf("Live Speed", "All Apps", "Speed Test", "Data Usage")
+
     Scaffold(
+        topBar = {
+            TopAppBar(title = { Text(titles[selectedTab]) })
+        },
         bottomBar = {
             NavigationBar {
-                NavTab.entries.forEachIndexed { index, tab ->
-                    val icon = when (tab) {
-                        NavTab.DASHBOARD -> Icons.Default.Speed
-                        NavTab.SPEED_TEST -> Icons.Default.NetworkCheck
-                        NavTab.DATA_USAGE -> Icons.Default.DataUsage
-                        NavTab.APP_USAGE -> Icons.Default.AppShortcut
-                    }
-                    NavigationBarItem(
-                        selected = selectedTab == index,
-                        onClick = { selectedTab = index },
-                        icon = { Icon(icon, contentDescription = tab.label) },
-                        label = { Text(tab.label) }
-                    )
-                }
+                NavigationBarItem(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    icon = { Icon(Icons.Default.Speed, contentDescription = "Live") },
+                    label = { Text("Live") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    icon = { Icon(Icons.Default.Apps, contentDescription = "Apps") },
+                    label = { Text("Apps") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    icon = { Icon(Icons.Default.NetworkCheck, contentDescription = "Test") },
+                    label = { Text("Test") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 3,
+                    onClick = { selectedTab = 3 },
+                    icon = { Icon(Icons.Default.DataUsage, contentDescription = "Usage") },
+                    label = { Text("Usage") }
+                )
             }
         }
     ) { innerPadding ->
@@ -168,40 +178,47 @@ fun InternetSpeedMeterApp(
                 onModeSelected = onThemeModeChange
             )
             Box(modifier = Modifier.weight(1f)) {
-                when (NavTab.entries[selectedTab]) {
-                    NavTab.DASHBOARD -> DashboardScreen(
-                        uiState = uiState,
+                when (selectedTab) {
+                    0 -> DashboardScreen(
+                        snapshot = snapshot,
+                        history = speedHistory,
+                        isServiceRunning = isServiceRunning,
                         onToggleService = {
-                            if (uiState.isServiceRunning) {
+                            if (isServiceRunning) {
                                 SpeedMonitorService.stop(context)
+                                viewModel.setServiceRunning(false)
                             } else {
                                 SpeedMonitorService.start(context)
+                                viewModel.setServiceRunning(true)
                             }
-                        },
-                        onResetToday = { viewModel.resetTodayUsage() }
+                        }
                     )
-
-                    NavTab.SPEED_TEST -> SpeedTestScreen(
-                        speedTestState = uiState.speedTestState,
-                        onStartTest = { viewModel.startSpeedTest() }
-                    )
-
-                    NavTab.DATA_USAGE -> DataUsageScreen(
-                        dailyUsage = uiState.dailyUsage,
-                        hasUsagePermission = uiState.hasUsagePermission,
+                    1 -> PerAppUsageScreen(
+                        apps = appUsages,
+                        hasPermission = hasUsagePermission,
+                        isLoading = isLoadingApps,
+                        activeOnly = activeOnly,
+                        searchQuery = searchQuery,
+                        onToggleActiveOnly = viewModel::toggleActiveOnly,
+                        onSearchQueryChange = viewModel::setSearchQuery,
+                        onRefresh = viewModel::refreshAppUsage,
                         onGrantPermission = {
                             context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
                         }
                     )
-
-                    NavTab.APP_USAGE -> PerAppUsageScreen(
-                        appUsages = uiState.appUsages,
-                        hasUsagePermission = uiState.hasUsagePermission,
-                        isLoading = uiState.isLoadingAppUsage,
+                    2 -> SpeedTestScreen(
+                        state = speedTestState,
+                        history = speedTestHistory,
+                        onStartTest = viewModel::startSpeedTest,
+                        onCancelTest = viewModel::cancelSpeedTest
+                    )
+                    3 -> DataUsageScreen(
+                        dailyUsage = dailyUsage,
+                        hasPermission = hasUsagePermission,
                         onGrantPermission = {
                             context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
                         },
-                        onRefresh = { viewModel.refreshAppUsage() }
+                        onRefresh = viewModel::refreshDailyUsage
                     )
                 }
             }
@@ -239,7 +256,7 @@ private fun AppearanceSelectorBar(
                         )
                         .clickable { onModeSelected(mode) }
                         .padding(vertical = 8.dp),
-                    contentAlignment = androidx.compose.ui.Alignment.Center
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = mode.label,
