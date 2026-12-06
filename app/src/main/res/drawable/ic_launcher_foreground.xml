@@ -5,18 +5,7 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Lightning bolt (cyan accent) -->
-    <path
-        android:fillColor="#00E5FF"
-        android:pathData="M48,26 L31,55 L43,55 L38,82 L58,49 L46,49 Z" />
-
-    <!-- Up arrow (crisp white) -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M70,30 L61,41 L66.5,41 L66.5,53 L73.5,53 L73.5,41 L79,41 Z" />
-
-    <!-- Down arrow (crisp ice cyan) -->
-    <path
-        android:fillColor="#E0F7FA"
-        android:pathData="M70,78 L79,67 L73.5,67 L73.5,57 L66.5,57 L66.5,67 L61,67 Z" />
+        android:pathData="M57,26 L36,56 L51,56 L47,82 L72,49 L56,49 Z" />
 </vector>
