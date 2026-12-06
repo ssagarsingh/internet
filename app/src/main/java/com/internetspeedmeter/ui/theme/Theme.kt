@@ -25,45 +25,55 @@ object ThemePreferences {
     }
 
     fun setThemeMode(context: Context, mode: AppThemeMode) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_THEME_MODE, mode.name)
-            .apply()
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
     }
 }
 
-val DownloadColor = Color(0xFF00C2A8)
-val UploadColor = Color(0xFFFF8A3D)
-val WifiColor = Color(0xFF3B82F6)
-val MobileColor = Color(0xFFA855F7)
+val DownloadColor = Color(0xFF16A34A)
+val UploadColor = Color(0xFF2563EB)
+val WifiColor = Color(0xFF52525B)
+val MobileColor = Color(0xFF71717A)
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFF38BDF8),
-    secondary = Color(0xFF00C2A8),
-    tertiary = Color(0xFFFF8A3D),
-    background = Color(0xFF0B1120),
-    surface = Color(0xFF111827),
-    surfaceVariant = Color(0xFF1E293B),
-    onBackground = Color(0xFFF1F5F9),
-    onSurface = Color(0xFFF1F5F9)
+    primary = Color(0xFFFAFAFA),
+    secondary = Color(0xFFA1A1AA),
+    tertiary = Color(0xFFD4D4D8),
+    background = Color(0xFF09090B),
+    surface = Color(0xFF141417),
+    surfaceVariant = Color(0xFF222226),
+    onPrimary = Color(0xFF09090B),
+    onSecondary = Color(0xFF09090B),
+    onBackground = Color(0xFFFAFAFA),
+    onSurface = Color(0xFFFAFAFA),
+    onSurfaceVariant = Color(0xFFA1A1AA)
 )
 
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF0284C7),
-    secondary = Color(0xFF009688),
-    tertiary = Color(0xFFE65100),
-    background = Color(0xFFF8FAFC),
+    primary = Color(0xFF18181B),
+    secondary = Color(0xFF52525B),
+    tertiary = Color(0xFF3F3F46),
+    background = Color(0xFFFAFAFA),
     surface = Color(0xFFFFFFFF),
-    surfaceVariant = Color(0xFFE2E8F0),
-    onBackground = Color(0xFF0F172A),
-    onSurface = Color(0xFF0F172A)
+    surfaceVariant = Color(0xFFF4F4F5),
+    onPrimary = Color(0xFFFFFFFF),
+    onSecondary = Color(0xFFFFFFFF),
+    onBackground = Color(0xFF09090B),
+    onSurface = Color(0xFF09090B),
+    onSurfaceVariant = Color(0xFF52525B)
 )
 
 @Composable
 fun InternetSpeedMeterTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     content: @Composable () -> Unit
 ) {
+    val darkTheme = when (themeMode) {
+        AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+        AppThemeMode.LIGHT -> false
+        AppThemeMode.DARK -> true
+    }
+
     MaterialTheme(
         colorScheme = if (darkTheme) DarkColors else LightColors,
         content = content
