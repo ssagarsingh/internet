@@ -89,7 +89,6 @@ fun InternetSpeedMeterApp(
     ) { granted ->
         if (granted) {
             SpeedMonitorService.start(context)
-            viewModel.setServiceRunning(true)
         }
     }
 
@@ -101,13 +100,11 @@ fun InternetSpeedMeterApp(
             ) == PackageManager.PERMISSION_GRANTED
             if (granted) {
                 SpeedMonitorService.start(context)
-                viewModel.setServiceRunning(true)
             } else {
                 notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         } else {
             SpeedMonitorService.start(context)
-            viewModel.setServiceRunning(true)
         }
     }
 
@@ -121,12 +118,11 @@ fun InternetSpeedMeterApp(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val snapshot by viewModel.currentSpeed.collectAsState()
+    val liveSpeed by viewModel.liveSpeed.collectAsState()
     val speedHistory by viewModel.speedHistory.collectAsState()
     val isServiceRunning by viewModel.isServiceRunning.collectAsState()
     val hasUsagePermission by viewModel.hasUsagePermission.collectAsState()
-    val appUsages by viewModel.appUsages.collectAsState()
-    val isLoadingApps by viewModel.isLoadingApps.collectAsState()
+    val apps by viewModel.filteredAppTraffic.collectAsState()
     val networkFilter by viewModel.networkFilter.collectAsState()
     val timeRange by viewModel.timeRange.collectAsState()
     val sortOrder by viewModel.sortOrder.collectAsState()
@@ -179,22 +175,16 @@ fun InternetSpeedMeterApp(
 
             when (selectedTab) {
                 0 -> DashboardScreen(
-                    snapshot = snapshot,
+                    liveSpeed = liveSpeed,
                     history = speedHistory,
+                    todayUsage = dailyUsage.firstOrNull(),
                     isServiceRunning = isServiceRunning,
-                    onToggleService = {
-                        if (isServiceRunning) {
-                            SpeedMonitorService.stop(context)
-                            viewModel.setServiceRunning(false)
-                        } else {
-                            SpeedMonitorService.start(context)
-                            viewModel.setServiceRunning(true)
-                        }
-                    },
-                    onOpenTestTab = { selectedTab = 2 }
+                    speedUnit = speedUnit,
+                    onToggleService = viewModel::toggleStatusBarService,
+                    onToggleUnit = viewModel::toggleSpeedUnit
                 )
                 1 -> PerAppUsageScreen(
-                    apps = appUsages,
+                    apps = apps,
                     hasUsagePermission = hasUsagePermission,
                     networkFilter = networkFilter,
                     timeRange = timeRange,
