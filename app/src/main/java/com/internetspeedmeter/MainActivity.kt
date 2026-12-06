@@ -1,13 +1,10 @@
 package com.internetspeedmeter
 
 import android.Manifest
-import android.app.AppOpsManager
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.os.Process
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -15,19 +12,21 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.AppShortcut
 import androidx.compose.material.icons.filled.DataUsage
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -35,7 +34,6 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -72,12 +70,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val context = LocalContext.current
             var themeMode by remember { mutableStateOf(ThemePreferences.getThemeMode(context)) }
-            val darkTheme = when (themeMode) {
-                AppThemeMode.SYSTEM -> isSystemInDarkTheme()
-                AppThemeMode.LIGHT -> false
-                AppThemeMode.DARK -> true
-            }
-            InternetSpeedMeterTheme(darkTheme = darkTheme) {
+            InternetSpeedMeterTheme(themeMode = themeMode) {
                 InternetSpeedMeterApp(
                     viewModel = viewModel,
                     themeMode = themeMode,
@@ -91,7 +84,13 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class NavTab(val label: String) {
+    DASHBOARD("Dashboard"),
+    SPEED_TEST("Speed Test"),
+    DATA_USAGE("Data Usage"),
+    APP_USAGE("Apps")
+}
+
 @Composable
 fun InternetSpeedMeterApp(
     viewModel: SpeedViewModel,
@@ -100,10 +99,11 @@ fun InternetSpeedMeterApp(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-
+    val uiState by viewModel.uiState.collectAsState()
     var selectedTab by remember { mutableIntStateOf(0) }
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
+        contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
             SpeedMonitorService.start(context)
@@ -129,147 +129,126 @@ fun InternetSpeedMeterApp(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.refreshUsagePermission(hasUsageStatsPermission(context))
+                viewModel.refreshPermissionState()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
-    val liveSpeed by viewModel.liveSpeed.collectAsState()
-    val speedHistory by viewModel.speedHistory.collectAsState()
-    val speedUnit by viewModel.speedUnit.collectAsState()
-    val isServiceRunning by viewModel.isServiceRunning.collectAsState()
-    val hasUsagePermission by viewModel.hasUsagePermission.collectAsState()
-    val apps by viewModel.filteredAppTraffic.collectAsState()
-    val networkFilter by viewModel.networkFilter.collectAsState()
-    val timeRange by viewModel.timeRange.collectAsState()
-    val sortOrder by viewModel.sortOrder.collectAsState()
-    val activeOnly by viewModel.activeOnly.collectAsState()
-    val searchQuery by viewModel.searchQuery.collectAsState()
-    val dailyUsage by viewModel.dailyUsage.collectAsState()
-    val speedTestState by viewModel.speedTestState.collectAsState()
-    val speedTestHistory by viewModel.speedTestHistory.collectAsState()
-
-    val titles = listOf("Live Speed", "All Apps", "Speed Test", "Data Usage")
-
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(titles[selectedTab]) },
-                actions = {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.padding(end = 12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(3.dp),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            AppThemeMode.entries.forEach { mode ->
-                                val selected = themeMode == mode
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .clickable { onThemeModeChange(mode) }
-                                ) {
-                                    Text(
-                                        text = mode.label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            )
-        },
         bottomBar = {
             NavigationBar {
-                NavigationBarItem(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    icon = { Icon(Icons.Default.Speed, contentDescription = "Live") },
-                    label = { Text("Live") }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Default.Apps, contentDescription = "Apps") },
-                    label = { Text("Apps") }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    icon = { Icon(Icons.Default.NetworkCheck, contentDescription = "Test") },
-                    label = { Text("Test") }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 3,
-                    onClick = { selectedTab = 3 },
-                    icon = { Icon(Icons.Default.DataUsage, contentDescription = "Usage") },
-                    label = { Text("Usage") }
-                )
+                NavTab.entries.forEachIndexed { index, tab ->
+                    val icon = when (tab) {
+                        NavTab.DASHBOARD -> Icons.Default.Speed
+                        NavTab.SPEED_TEST -> Icons.Default.NetworkCheck
+                        NavTab.DATA_USAGE -> Icons.Default.DataUsage
+                        NavTab.APP_USAGE -> Icons.Default.AppShortcut
+                    }
+                    NavigationBarItem(
+                        selected = selectedTab == index,
+                        onClick = { selectedTab = index },
+                        icon = { Icon(icon, contentDescription = tab.label) },
+                        label = { Text(tab.label) }
+                    )
+                }
             }
         }
     ) { innerPadding ->
-        Box(modifier = Modifier.padding(innerPadding)) {
-            when (selectedTab) {
-                0 -> DashboardScreen(
-                    liveSpeed = liveSpeed,
-                    history = speedHistory,
-                    todayUsage = dailyUsage.firstOrNull(),
-                    isServiceRunning = isServiceRunning,
-                    speedUnit = speedUnit,
-                    onToggleService = viewModel::toggleStatusBarService,
-                    onToggleUnit = viewModel::toggleSpeedUnit
-                )
-                1 -> PerAppUsageScreen(
-                    apps = apps,
-                    hasUsagePermission = hasUsagePermission,
-                    networkFilter = networkFilter,
-                    timeRange = timeRange,
-                    sortOrder = sortOrder,
-                    activeOnly = activeOnly,
-                    searchQuery = searchQuery,
-                    speedUnit = speedUnit,
-                    onRequestUsagePermission = {
-                        context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                    },
-                    onNetworkFilterChange = viewModel::setNetworkFilter,
-                    onTimeRangeChange = viewModel::setTimeRange,
-                    onSortOrderChange = viewModel::setSortOrder,
-                    onActiveOnlyChange = viewModel::setActiveOnly,
-                    onSearchQueryChange = viewModel::setSearchQuery
-                )
-                2 -> SpeedTestScreen(
-                    state = speedTestState,
-                    history = speedTestHistory,
-                    onStartTest = viewModel::startSpeedTest
-                )
-                3 -> DataUsageScreen(
-                    dailyUsage = dailyUsage,
-                    hasUsagePermission = hasUsagePermission,
-                    onRequestUsagePermission = {
-                        context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                    }
-                )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            AppearanceSelectorBar(
+                selectedMode = themeMode,
+                onModeSelected = onThemeModeChange
+            )
+            Box(modifier = Modifier.weight(1f)) {
+                when (NavTab.entries[selectedTab]) {
+                    NavTab.DASHBOARD -> DashboardScreen(
+                        uiState = uiState,
+                        onToggleService = {
+                            if (uiState.isServiceRunning) {
+                                SpeedMonitorService.stop(context)
+                            } else {
+                                SpeedMonitorService.start(context)
+                            }
+                        },
+                        onResetToday = { viewModel.resetTodayUsage() }
+                    )
+
+                    NavTab.SPEED_TEST -> SpeedTestScreen(
+                        speedTestState = uiState.speedTestState,
+                        onStartTest = { viewModel.startSpeedTest() }
+                    )
+
+                    NavTab.DATA_USAGE -> DataUsageScreen(
+                        dailyUsage = uiState.dailyUsage,
+                        hasUsagePermission = uiState.hasUsagePermission,
+                        onGrantPermission = {
+                            context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                        }
+                    )
+
+                    NavTab.APP_USAGE -> PerAppUsageScreen(
+                        appUsages = uiState.appUsages,
+                        hasUsagePermission = uiState.hasUsagePermission,
+                        isLoading = uiState.isLoadingAppUsage,
+                        onGrantPermission = {
+                            context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                        },
+                        onRefresh = { viewModel.refreshAppUsage() }
+                    )
+                }
             }
         }
     }
 }
 
-private fun hasUsageStatsPermission(context: Context): Boolean {
-    val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
-    val mode = appOps.unsafeCheckOpNoThrow(
-        AppOpsManager.OPSTR_GET_USAGE_STATS,
-        Process.myUid(),
-        context.packageName
-    )
-    return mode == AppOpsManager.MODE_ALLOWED
+@Composable
+private fun AppearanceSelectorBar(
+    selectedMode: AppThemeMode,
+    onModeSelected: (AppThemeMode) -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(14.dp))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            AppThemeMode.entries.forEach { mode ->
+                val isSelected = mode == selectedMode
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (isSelected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surface.copy(alpha = 0f)
+                        )
+                        .clickable { onModeSelected(mode) }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = androidx.compose.ui.Alignment.Center
+                ) {
+                    Text(
+                        text = mode.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
 }
